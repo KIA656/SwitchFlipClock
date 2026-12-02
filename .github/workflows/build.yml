@@ -1,0 +1,48 @@
+name: Build SwitchFlipClock NRO
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    container:
+      image: devkitpro/devkita64:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Switch SDL2 and SDL2_ttf packages
+        run: |
+          dkp-pacman -Syu --noconfirm switch-dev switch-pkg-config switch-sdl2 switch-sdl2_ttf
+
+      - name: Fetch bundled Serif font (SIL OFL) for RomFS
+        run: |
+          mkdir -p romfs/fonts
+          if ! curl -fsSL "https://github.com/google/fonts/raw/main/ofl/librebaskerville/LibreBaskerville-Bold.ttf" -o romfs/fonts/serif.ttf; then
+            apt-get update -qq && apt-get install -y -qq fonts-dejavu-core >/dev/null 2>&1 || true
+            if [ -f /usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf ]; then
+              cp /usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf romfs/fonts/serif.ttf
+            else
+              rm -rf romfs
+            fi
+          fi
+
+      - name: Build SwitchFlipClock.nro
+        run: |
+          make -j$(nproc)
+
+      - name: Upload NRO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SwitchFlipClock-nro
+          path: |
+            SwitchFlipClock.nro
+            config.example.ini
+            README.md

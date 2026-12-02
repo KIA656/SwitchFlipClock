@@ -1,0 +1,8 @@
+build/
+romfs/
+*.elf
+*.nacp
+*.nro
+*.map
+*.o
+*.d
