@@ -18,6 +18,11 @@ struct InputState {
     bool tapped = false;
     int tapX = 0;
     int tapY = 0;
+    bool swiped = false;
+    int swipeDx = 0;
+    int swipeDy = 0;
+    int swipeStartX = 0;
+    int swipeStartY = 0;
 };
 
 class SwitchPlatform {
@@ -28,8 +33,12 @@ public:
     SwitchPlatform(const SwitchPlatform&) = delete;
     SwitchPlatform& operator=(const SwitchPlatform&) = delete;
 
-    bool init();
+    bool init(bool initialKeepAwake = true);
     void shutdown();
+
+    void setKeepAwake(bool enabled);
+    bool isKeepAwake() const { return keepAwake_; }
+    bool isOledModel() const { return isOled_; }
 
     bool getSharedFontData(PlFontData& outFont) const;
     bool getLocalTime(DateTime& outDt, uint32_t& outWday) const;
@@ -37,6 +46,7 @@ public:
 
     bool isHandheld() const;
     float getBrightness() const;
+    void setBrightness(float value);
     void adjustBrightness(float delta);
 
     InputState pollInput();
@@ -44,6 +54,8 @@ public:
 
 private:
     bool initialized_ = false;
+    bool keepAwake_ = false;
+    bool isOled_ = false;
     bool romfsInit_ = false;
     bool plInit_ = false;
     bool psmInit_ = false;
@@ -57,4 +69,9 @@ private:
 
     PadState pad_ = {};
     bool prevTouchDown_ = false;
+    int touchStartX_ = 0;
+    int touchStartY_ = 0;
+    int touchLastX_ = 0;
+    int touchLastY_ = 0;
+    bool touchSwipeFired_ = false;
 };

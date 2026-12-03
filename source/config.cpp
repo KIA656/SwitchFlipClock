@@ -1,4 +1,7 @@
 #include "config.hpp"
+#include "audio.hpp"
+#include "i18n.hpp"
+#include "theme.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -10,23 +13,27 @@
 
 namespace {
 
-const char* kPresetTitles[] = {
+const char* kPresetTitlesZh[] = {
     "重要日程",
-    "2027考研初试",
-    "期末考试",
-    "英语六级",
-    "项目截止",
+    "考试倒计时",
+    "截止日期",
     "纪念日",
-    "假期倒计时"
+    "旅行出发",
+    "节日倒计时",
+    "考研初试"
 };
 
-constexpr int kPresetTitleCount = static_cast<int>(sizeof(kPresetTitles) / sizeof(kPresetTitles[0]));
-
-const char* kBuiltInFontNames[kBuiltInFontCount] = {
-    "机械粗体",
-    "经典衬线",
-    "复古数码"
+const char* kPresetTitlesEn[] = {
+    "Important Event",
+    "Exam Day",
+    "Deadline",
+    "Anniversary",
+    "Trip Departure",
+    "Holiday",
+    "Study Goal"
 };
+
+constexpr int kPresetTitleCount = static_cast<int>(sizeof(kPresetTitlesZh) / sizeof(kPresetTitlesZh[0]));
 
 std::string trim(const std::string& s) {
     size_t start = 0;
@@ -114,6 +121,10 @@ bool hasFontExtension(const std::string& name) {
 }
 
 void clampConfig(AppConfig& cfg) {
+    cfg.language = std::clamp(cfg.language, 0, kLanguageCount - 1);
+    cfg.burnInMode = std::clamp(cfg.burnInMode, 0, kBurnInModeCount - 1);
+    cfg.dateFormat = std::clamp(cfg.dateFormat, 0, kDateFormatCount - 1);
+
     cfg.targetDate.year = std::clamp(cfg.targetDate.year, 2024, 2099);
     cfg.targetDate.month = std::clamp(cfg.targetDate.month, 1, 12);
     cfg.targetDate.day = std::clamp(cfg.targetDate.day, 1, daysInMonth(cfg.targetDate.year, cfg.targetDate.month));
@@ -121,12 +132,15 @@ void clampConfig(AppConfig& cfg) {
     cfg.targetDate.minute = std::clamp(cfg.targetDate.minute, 0, 59);
     cfg.targetDate.second = 0;
 
-    cfg.themeIndex = std::clamp(cfg.themeIndex, 0, 3);
-    if (cfg.fontIndex < 0) {
-        cfg.fontIndex = 0;
+    cfg.themeIndex = std::clamp(cfg.themeIndex, 0, kThemeCount - 1);
+    if (cfg.clockFontIndex < 0) {
+        cfg.clockFontIndex = 0;
     }
+    cfg.timerSound = std::clamp(cfg.timerSound, 0, kTimerSoundCount - 1);
+    cfg.timerPresetSec = std::clamp(cfg.timerPresetSec, 10, 86399);
+
     if (cfg.targetTitle.empty()) {
-        cfg.targetTitle = "倒计时目标";
+        cfg.targetTitle = (cfg.language == 1) ? "Countdown" : "倒计时目标";
     }
 }
 
@@ -161,7 +175,30 @@ AppConfig loadConfig(const char* path) {
         const std::string key = trim(line.substr(0, eq));
         const std::string val = trim(line.substr(eq + 1));
 
-        if (key == "countdown_enabled") {
+        if (key == "language") {
+            std::string lower;
+            for (char ch : val) {
+                lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+            }
+            cfg.language = (lower == "en" || lower == "english" || lower == "1") ? 1 : 0;
+        } else if (key == "keep_awake") {
+            parseBoolSafe(val, cfg.keepAwake);
+        } else if (key == "burn_in_mode") {
+            int tmp = 1;
+            if (parseIntSafe(val, tmp)) {
+                cfg.burnInMode = tmp;
+            }
+        } else if (key == "oled_pixel_shift") {
+            bool legacyShift = true;
+            if (parseBoolSafe(val, legacyShift)) {
+                cfg.burnInMode = legacyShift ? 1 : 0;
+            }
+        } else if (key == "date_format") {
+            int tmp = 0;
+            if (parseIntSafe(val, tmp)) {
+                cfg.dateFormat = tmp;
+            }
+        } else if (key == "countdown_enabled") {
             parseBoolSafe(val, cfg.countdownEnabled);
         } else if (key == "target_title" || key == "exam_title") {
             if (!val.empty()) {
@@ -176,19 +213,27 @@ AppConfig loadConfig(const char* path) {
             if (parseIntSafe(val, tmp)) {
                 cfg.themeIndex = tmp;
             }
-        } else if (key == "font_index") {
+        } else if (key == "clock_font_index" || key == "font_index") {
             int tmp = 0;
             if (parseIntSafe(val, tmp)) {
-                cfg.fontIndex = tmp;
+                cfg.clockFontIndex = tmp;
             }
-        } else if (key == "custom_font") {
-            cfg.customFontFile = val;
+        } else if (key == "custom_clock_font" || key == "custom_font") {
+            cfg.customClockFont = val;
+        } else if (key == "timer_sound") {
+            int tmp = 0;
+            if (parseIntSafe(val, tmp)) {
+                cfg.timerSound = tmp;
+            }
+        } else if (key == "timer_preset_sec") {
+            int tmp = 900;
+            if (parseIntSafe(val, tmp)) {
+                cfg.timerPresetSec = tmp;
+            }
         } else if (key == "use_24h") {
             parseBoolSafe(val, cfg.use24Hour);
         } else if (key == "show_seconds") {
             parseBoolSafe(val, cfg.showSeconds);
-        } else if (key == "oled_pixel_shift") {
-            parseBoolSafe(val, cfg.oledPixelShift);
         } else if (key == "minimal_hud") {
             parseBoolSafe(val, cfg.minimalHud);
         }
@@ -211,17 +256,22 @@ bool saveConfig(const AppConfig& cfgIn, const char* path) {
     }
 
     std::fprintf(fp, "# SwitchFlipClock 翻页常亮时钟配置文件 (UTF-8)\n");
-    std::fprintf(fp, "# 可将自定义 .ttf / .otf 字体放入 sdmc:/config/SwitchFlipClock/fonts/ 目录。\n\n");
+    std::fprintf(fp, "# 可将自定义时钟数字字体 (.ttf / .otf) 放入 sdmc:/config/SwitchFlipClock/fonts/ 目录。\n\n");
+    std::fprintf(fp, "language=%s\n", (cfg.language == 1) ? "en" : "zh");
+    std::fprintf(fp, "keep_awake=%d\n", cfg.keepAwake ? 1 : 0);
+    std::fprintf(fp, "burn_in_mode=%d\n", cfg.burnInMode);
+    std::fprintf(fp, "date_format=%d\n", cfg.dateFormat);
     std::fprintf(fp, "countdown_enabled=%d\n", cfg.countdownEnabled ? 1 : 0);
     std::fprintf(fp, "target_title=%s\n", cfg.targetTitle.c_str());
     std::fprintf(fp, "target_date=%04d-%02d-%02d\n", cfg.targetDate.year, cfg.targetDate.month, cfg.targetDate.day);
     std::fprintf(fp, "target_time=%02d:%02d\n", cfg.targetDate.hour, cfg.targetDate.minute);
     std::fprintf(fp, "theme_index=%d\n", cfg.themeIndex);
-    std::fprintf(fp, "font_index=%d\n", cfg.fontIndex);
-    std::fprintf(fp, "custom_font=%s\n", cfg.customFontFile.c_str());
+    std::fprintf(fp, "clock_font_index=%d\n", cfg.clockFontIndex);
+    std::fprintf(fp, "custom_clock_font=%s\n", cfg.customClockFont.c_str());
+    std::fprintf(fp, "timer_sound=%d\n", cfg.timerSound);
+    std::fprintf(fp, "timer_preset_sec=%d\n", cfg.timerPresetSec);
     std::fprintf(fp, "use_24h=%d\n", cfg.use24Hour ? 1 : 0);
     std::fprintf(fp, "show_seconds=%d\n", cfg.showSeconds ? 1 : 0);
-    std::fprintf(fp, "oled_pixel_shift=%d\n", cfg.oledPixelShift ? 1 : 0);
     std::fprintf(fp, "minimal_hud=%d\n", cfg.minimalHud ? 1 : 0);
 
     std::fclose(fp);
@@ -232,18 +282,11 @@ int getPresetTitleCount() {
     return kPresetTitleCount;
 }
 
-const char* getPresetTitle(int idx) {
+const char* getPresetTitle(int idx, int lang) {
     if (idx < 0 || idx >= kPresetTitleCount) {
-        return kPresetTitles[0];
+        idx = 0;
     }
-    return kPresetTitles[idx];
-}
-
-const char* getBuiltInFontName(int idx) {
-    if (idx < 0 || idx >= kBuiltInFontCount) {
-        return kBuiltInFontNames[0];
-    }
-    return kBuiltInFontNames[idx];
+    return (lang == 1) ? kPresetTitlesEn[idx] : kPresetTitlesZh[idx];
 }
 
 std::vector<std::string> scanCustomFonts(const char* dirPath) {
@@ -269,17 +312,20 @@ std::vector<std::string> scanCustomFonts(const char* dirPath) {
     return result;
 }
 
-std::string getFontDisplayName(int fontIndex, const std::vector<std::string>& customFonts) {
-    if (fontIndex >= 0 && fontIndex < kBuiltInFontCount) {
-        return getBuiltInFontName(fontIndex);
+static std::string stripFontExt(const std::string& filename) {
+    if (filename.size() > 4) {
+        return filename.substr(0, filename.size() - 4);
     }
-    const int customIdx = fontIndex - kBuiltInFontCount;
+    return filename;
+}
+
+std::string getClockFontDisplayName(int fontIndex, int lang, const std::vector<std::string>& customFonts) {
+    if (fontIndex >= 0 && fontIndex < kBuiltInClockFontCount) {
+        return getStrings(lang).clockFontNames[fontIndex];
+    }
+    const int customIdx = fontIndex - kBuiltInClockFontCount;
     if (customIdx >= 0 && customIdx < static_cast<int>(customFonts.size())) {
-        const std::string& filename = customFonts[static_cast<size_t>(customIdx)];
-        if (filename.size() > 4) {
-            return filename.substr(0, filename.size() - 4);
-        }
-        return filename;
+        return stripFontExt(customFonts[static_cast<size_t>(customIdx)]);
     }
-    return getBuiltInFontName(0);
+    return getStrings(lang).clockFontNames[0];
 }

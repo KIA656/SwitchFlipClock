@@ -27,7 +27,7 @@ INCLUDES	:=	include
 #---------------------------------------------------------------------------------
 export APP_TITLE	:=	翻页时钟
 export APP_AUTHOR	:=	SwitchFlipClock
-export APP_VERSION	:=	1.0.0
+export APP_VERSION	:=	1.1.0
 ifneq ($(wildcard $(TOPDIR)/icon.jpg),)
 APP_ICON	:=	$(TOPDIR)/icon.jpg
 endif

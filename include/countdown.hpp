@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 struct DateTime {
     int year = 2026;
@@ -25,4 +26,5 @@ int daysInMonth(int year, int month);
 int64_t daysFromCivil(int y, unsigned m, unsigned d);
 int64_t civilToSeconds(const DateTime& dt);
 CountdownResult computeCountdown(const DateTime& now, const DateTime& target);
-const char* weekdayNameZh(uint32_t wday);
+std::string formatDateString(const DateTime& dt, int dateFormat, int lang);
+std::string formatTargetDateTime(const DateTime& dt, int dateFormat, int lang);

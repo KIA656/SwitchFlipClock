@@ -6,7 +6,7 @@ SwitchPlatform::~SwitchPlatform() {
     shutdown();
 }
 
-bool SwitchPlatform::init() {
+bool SwitchPlatform::init(bool initialKeepAwake) {
     if (initialized_) {
         return true;
     }
@@ -28,6 +28,14 @@ bool SwitchPlatform::init() {
         psmInit_ = true;
     }
 
+    if (R_SUCCEEDED(setsysInitialize())) {
+        SetSysProductModel model = static_cast<SetSysProductModel>(0);
+        if (R_SUCCEEDED(setsysGetProductModel(&model))) {
+            isOled_ = (model == SetSysProductModel_Aula);
+        }
+        setsysExit();
+    }
+
     if (R_SUCCEEDED(lblInitialize())) {
         lblInit_ = true;
         float b = 0.5f;
@@ -42,13 +50,25 @@ bool SwitchPlatform::init() {
         }
     }
 
-    // Prevent console auto-sleep and screen dimming while the clock is active.
-    appletSetAutoSleepDisabled(true);
-    appletSetMediaPlaybackState(true);
-    appletSetIdleTimeDetectionExtension(AppletIdleTimeDetectionExtension_ExtendedUnsafe);
-
     initialized_ = true;
+    setKeepAwake(initialKeepAwake);
     return true;
+}
+
+void SwitchPlatform::setKeepAwake(bool enabled) {
+    if (!initialized_) {
+        return;
+    }
+    keepAwake_ = enabled;
+    if (enabled) {
+        appletSetAutoSleepDisabled(true);
+        appletSetMediaPlaybackState(true);
+        appletSetIdleTimeDetectionExtension(AppletIdleTimeDetectionExtension_ExtendedUnsafe);
+    } else {
+        appletSetIdleTimeDetectionExtension(AppletIdleTimeDetectionExtension_None);
+        appletSetMediaPlaybackState(false);
+        appletSetAutoSleepDisabled(false);
+    }
 }
 
 void SwitchPlatform::shutdown() {
@@ -56,10 +76,8 @@ void SwitchPlatform::shutdown() {
         return;
     }
 
-    // Restore normal system sleep and idle behavior.
-    appletSetIdleTimeDetectionExtension(AppletIdleTimeDetectionExtension_None);
-    appletSetMediaPlaybackState(false);
-    appletSetAutoSleepDisabled(false);
+    // Always restore normal system sleep and idle behavior on exit.
+    setKeepAwake(false);
 
     // Restore user's original backlight settings if we adjusted brightness.
     if (lblInit_) {
@@ -156,6 +174,9 @@ bool SwitchPlatform::isHandheld() const {
 }
 
 float SwitchPlatform::getBrightness() const {
+    if (brightnessModified_) {
+        return currentBrightness_;
+    }
     if (!lblInit_) {
         return currentBrightness_;
     }
@@ -164,6 +185,20 @@ float SwitchPlatform::getBrightness() const {
         return std::clamp(b, 0.0f, 1.0f);
     }
     return currentBrightness_;
+}
+
+void SwitchPlatform::setBrightness(float value) {
+    if (!lblInit_ || !isHandheld()) {
+        return;
+    }
+
+    if (!brightnessModified_) {
+        lblDisableAutoBrightnessControl();
+        brightnessModified_ = true;
+    }
+
+    currentBrightness_ = std::clamp(value, 0.05f, 1.0f);
+    lblSetCurrentBrightnessSetting(currentBrightness_);
 }
 
 void SwitchPlatform::adjustBrightness(float delta) {
@@ -192,14 +227,41 @@ InputState SwitchPlatform::pollInput() {
 
     HidTouchScreenState touch = {};
     if (hidGetTouchScreenStates(&touch, 1) > 0 && touch.count > 0) {
+        const int curX = static_cast<int>(touch.touches[0].x);
+        const int curY = static_cast<int>(touch.touches[0].y);
         if (!prevTouchDown_) {
-            input.tapped = true;
-            input.tapX = static_cast<int>(touch.touches[0].x);
-            input.tapY = static_cast<int>(touch.touches[0].y);
+            touchStartX_ = curX;
+            touchStartY_ = curY;
+            touchLastX_ = curX;
+            touchLastY_ = curY;
+            touchSwipeFired_ = false;
+        } else {
+            touchLastX_ = curX;
+            touchLastY_ = curY;
+            const int dx = curX - touchStartX_;
+            const int dy = curY - touchStartY_;
+            if (!touchSwipeFired_ && (std::abs(dx) >= 38 || std::abs(dy) >= 32)) {
+                input.swiped = true;
+                input.swipeDx = dx;
+                input.swipeDy = dy;
+                input.swipeStartX = touchStartX_;
+                input.swipeStartY = touchStartY_;
+                touchSwipeFired_ = true;
+            }
         }
         prevTouchDown_ = true;
     } else {
+        if (prevTouchDown_ && !touchSwipeFired_) {
+            const int dx = touchLastX_ - touchStartX_;
+            const int dy = touchLastY_ - touchStartY_;
+            if (std::abs(dx) < 24 && std::abs(dy) < 24) {
+                input.tapped = true;
+                input.tapX = touchLastX_;
+                input.tapY = touchLastY_;
+            }
+        }
         prevTouchDown_ = false;
+        touchSwipeFired_ = false;
     }
 
     return input;

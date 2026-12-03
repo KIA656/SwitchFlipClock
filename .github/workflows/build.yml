@@ -22,17 +22,36 @@ jobs:
         run: |
           dkp-pacman -Syu --noconfirm switch-dev switch-pkg-config switch-sdl2 switch-sdl2_ttf
 
-      - name: Fetch bundled Serif font (SIL OFL) for RomFS
+      - name: Fetch bundled SIL OFL fonts for RomFS
         run: |
           mkdir -p romfs/fonts
-          if ! curl -fsSL "https://github.com/google/fonts/raw/main/ofl/librebaskerville/LibreBaskerville-Bold.ttf" -o romfs/fonts/serif.ttf; then
-            apt-get update -qq && apt-get install -y -qq fonts-dejavu-core >/dev/null 2>&1 || true
+          apt-get update -qq && apt-get install -y -qq fonts-dejavu-core >/dev/null 2>&1 || true
+
+          # 1. Condensed Bold clock font (Oswald Bold)
+          curl -fsSL "https://raw.githubusercontent.com/googlefonts/OswaldFont/main/fonts/ttf/Oswald-Bold.ttf" -o romfs/fonts/clock_oswald.ttf \
+            || curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/oswald/static/Oswald-Bold.ttf" -o romfs/fonts/clock_oswald.ttf \
+            || rm -f romfs/fonts/clock_oswald.ttf
+
+          # 2. Classic Serif clock font (Libre Baskerville Bold -> fallback DejaVu Serif Bold)
+          if ! curl -fsSL "https://raw.githubusercontent.com/impallari/Libre-Baskerville/master/fonts/ttf/LibreBaskerville-Bold.ttf" -o romfs/fonts/clock_serif.ttf; then
             if [ -f /usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf ]; then
-              cp /usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf romfs/fonts/serif.ttf
+              cp /usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf romfs/fonts/clock_serif.ttf
             else
-              rm -rf romfs
+              rm -f romfs/fonts/clock_serif.ttf
             fi
           fi
+
+          # 3. Modern Mono clock font (JetBrains Mono Bold -> fallback DejaVu Sans Mono Bold)
+          if ! (curl -fsSL "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/fonts/ttf/JetBrainsMono-Bold.ttf" -o romfs/fonts/clock_mono.ttf \
+             || curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/static/JetBrainsMono-Bold.ttf" -o romfs/fonts/clock_mono.ttf); then
+            if [ -f /usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf ]; then
+              cp /usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf romfs/fonts/clock_mono.ttf
+            else
+              rm -f romfs/fonts/clock_mono.ttf
+            fi
+          fi
+
+          ls -lh romfs/fonts || true
 
       - name: Build SwitchFlipClock.nro
         run: |
@@ -46,3 +65,5 @@ jobs:
             SwitchFlipClock.nro
             config.example.ini
             README.md
+            README_EN.md
+            LICENSE

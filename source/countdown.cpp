@@ -1,6 +1,7 @@
 #include "countdown.hpp"
 
 #include <algorithm>
+#include <cstdio>
 
 bool isLeapYear(int year) {
     return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
@@ -56,9 +57,36 @@ CountdownResult computeCountdown(const DateTime& now, const DateTime& target) {
     return res;
 }
 
-const char* weekdayNameZh(uint32_t wday) {
-    static const char* kNames[7] = {
-        "星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"
-    };
-    return kNames[wday % 7];
+std::string formatDateString(const DateTime& dt, int dateFormat, int lang) {
+    char buf[48];
+    const int yy = ((dt.year % 100) + 100) % 100;
+    switch (dateFormat) {
+        case 1:
+            std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", dt.year, dt.month, dt.day);
+            break;
+        case 2:
+            std::snprintf(buf, sizeof(buf), "%02d-%02d-%02d", yy, dt.month, dt.day);
+            break;
+        case 3:
+            std::snprintf(buf, sizeof(buf), "%02d%02d%02d", yy, dt.month, dt.day);
+            break;
+        case 4:
+            std::snprintf(buf, sizeof(buf), "%02d/%02d/%02d", dt.month, dt.day, yy);
+            break;
+        case 0:
+        default:
+            if (lang == 0) {
+                std::snprintf(buf, sizeof(buf), "%04d年%02d月%02d日", dt.year, dt.month, dt.day);
+            } else {
+                std::snprintf(buf, sizeof(buf), "%04d/%02d/%02d", dt.year, dt.month, dt.day);
+            }
+            break;
+    }
+    return std::string(buf);
+}
+
+std::string formatTargetDateTime(const DateTime& dt, int dateFormat, int lang) {
+    char timeBuf[16];
+    std::snprintf(timeBuf, sizeof(timeBuf), " %02d:%02d", dt.hour, dt.minute);
+    return formatDateString(dt, dateFormat, lang) + timeBuf;
 }
